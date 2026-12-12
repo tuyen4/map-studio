@@ -1882,12 +1882,40 @@
       if (rawText.trim().length > 0) {
         statusEl.className = 'sync-kml-status warn';
         statusEl.textContent =
-          '⚠ Chưa nhận ra thẻ <LookAt>/<Camera> KML hoặc tọa độ "lat, lng, range". Hãy Copy lại điểm ghim trong GEP (Ctrl+Shift+P → Enter → Ctrl+C).';
+          '⚠ Chưa nhận ra KML hoặc tọa độ "lat, lng, range". Hãy click đúng vào mục "Untitled Placemark" trong cột Places của GEP → chuột phải chọn Snapshot View → Copy.';
       }
       return;
     }
 
+    if (parsed.emptyKmlWrapper) {
+      statusEl.className = 'sync-kml-status warn';
+      statusEl.textContent =
+        '⚠ Đoạn KML vừa dán bị trống tọa độ (có thể bạn vừa Copy nhầm vùng bản đồ hoặc thư mục trống). Trong cột Places bên trái GEP, hãy chuột phải đúng vào "Untitled Placemark" → chọn "Snapshot View" → rồi chọn "Copy" và dán lại!';
+      return;
+    }
+
     gepSync.kmlData = parsed;
+    if (parsed.missingRange) {
+      // Point-only KML: fly to exact center and keep current ground width so user can dial Zoom or Snapshot View
+      const r = getCropRect();
+      const curGroundW = map ? GepSync.groundWidthForZoom(parsed.lat, map.getZoom(), r.width) : 2000;
+      gepSync.anchor = {
+        lng: parsed.lng,
+        lat: parsed.lat,
+        baseGroundW: curGroundW,
+        baseBearing: 0
+      };
+      resetGepFineSlidersOnly();
+      gepSync.lockMap = false;
+      document.getElementById('syncLockMap').checked = false;
+      statusEl.className = 'sync-kml-status warn';
+      statusEl.textContent =
+        `✓ Đã bay tới tâm ${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)} (chưa có <LookAt>/range). Chuột phải ghim trong GEP chọn "Snapshot View" rồi Copy lại để tự khớp luôn độ Zoom!`;
+      activateGepSyncMode();
+      applyGepSyncCamera();
+      return;
+    }
+
     const groundW = GepSync.computeGroundWidthMeters(parsed);
     gepSync.anchor = {
       lng: parsed.lng,

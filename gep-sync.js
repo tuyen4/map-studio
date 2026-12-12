@@ -15,15 +15,25 @@ window.MapStudioGepSync = (function () {
   function extractTagNumber(xmlText, tagNames) {
     for (const tag of tagNames) {
       const escaped = tag.replace(':', '\\:');
-      const re = new RegExp(`<${escaped}[^>]*>\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*</${escaped}>`, 'i');
+      // Allow optional XML namespace prefix (e.g. kml:longitude) AND scientific notation (e.g. -1.2e-14, 4.3e+03)
+      const re = new RegExp(
+        `<(?:[a-z0-9_-]+:)?${escaped}[^>]*>\\s*([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?)\\s*</(?:[a-z0-9_-]+:)?${escaped}>`,
+        'i'
+      );
       const m = xmlText.match(re);
-      if (m) return Number(m[1]);
+      if (m) {
+        const val = Number(m[1]);
+        if (Number.isFinite(val)) return val;
+      }
     }
     return null;
   }
 
   function extractTagString(xmlText, tagName) {
-    const re = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)</${tagName}>`, 'i');
+    const re = new RegExp(
+      `<(?:[a-z0-9_-]+:)?${tagName}[^>]*>([\\s\\S]*?)</(?:[a-z0-9_-]+:)?${tagName}>`,
+      'i'
+    );
     const m = xmlText.match(re);
     if (!m) return '';
     return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').trim();
@@ -39,8 +49,8 @@ window.MapStudioGepSync = (function () {
     const text = rawText.trim();
     if (!text) return null;
 
-    // 1. Try <LookAt> block (standard Google Earth Pro Ctrl+Shift+P -> Ctrl+C output)
-    const lookAtMatch = text.match(/<LookAt[\s\S]*?<\/LookAt>/i);
+    // 1. Try <LookAt> block (standard Google Earth Pro Placemark / Snapshot View KML)
+    const lookAtMatch = text.match(/<(?:[a-z0-9_-]+:)?LookAt[\s\S]*?<\/(?:[a-z0-9_-]+:)?LookAt>/i);
     if (lookAtMatch) {
       const block = lookAtMatch[0];
       const lng = extractTagNumber(block, ['longitude']);
@@ -48,7 +58,7 @@ window.MapStudioGepSync = (function () {
       const range = extractTagNumber(block, ['range']);
       const heading = extractTagNumber(block, ['heading']) || 0;
       const tilt = extractTagNumber(block, ['tilt']) || 0;
-      const fovH = extractTagNumber(block, ['gx:horizFov', 'horizFov']) || DEFAULT_GEP_HFOV_DEG;
+      const fovH = extractTagNumber(block, ['horizFov']) || DEFAULT_GEP_HFOV_DEG;
 
       if (isValidLngLat(lng, lat) && range && range > 1) {
         return {
@@ -65,7 +75,7 @@ window.MapStudioGepSync = (function () {
     }
 
     // 2. Try <Camera> block (altitude acts as nadir range when tilt ~ 0)
-    const camMatch = text.match(/<Camera[\s\S]*?<\/Camera>/i);
+    const camMatch = text.match(/<(?:[a-z0-9_-]+:)?Camera[\s\S]*?<\/(?:[a-z0-9_-]+:)?Camera>/i);
     if (camMatch) {
       const block = camMatch[0];
       const lng = extractTagNumber(block, ['longitude']);
@@ -73,7 +83,7 @@ window.MapStudioGepSync = (function () {
       const altitude = extractTagNumber(block, ['altitude']);
       const heading = extractTagNumber(block, ['heading']) || 0;
       const tilt = extractTagNumber(block, ['tilt']) || 0;
-      const fovH = extractTagNumber(block, ['gx:horizFov', 'horizFov']) || DEFAULT_GEP_HFOV_DEG;
+      const fovH = extractTagNumber(block, ['horizFov']) || DEFAULT_GEP_HFOV_DEG;
 
       if (isValidLngLat(lng, lat) && altitude && altitude > 1) {
         return {
@@ -90,7 +100,7 @@ window.MapStudioGepSync = (function () {
     }
 
     // 3. Try <LatLonBox> (from GroundOverlay KML)
-    const boxMatch = text.match(/<LatLonBox[\s\S]*?<\/LatLonBox>/i);
+    const boxMatch = text.match(/<(?:[a-z0-9_-]+:)?LatLonBox[\s\S]*?<\/(?:[a-z0-9_-]+:)?LatLonBox>/i);
     if (boxMatch) {
       const block = boxMatch[0];
       const north = extractTagNumber(block, ['north']);
@@ -125,7 +135,32 @@ window.MapStudioGepSync = (function () {
       }
     }
 
-    // 4. Try compact manual format: "lat, lng, range[, heading]" (e.g. "20.9465, 107.1105, 3200")
+    // 4. Fallback: <Point><coordinates>lng,lat[,alt]</coordinates></Point> (Placemark without Snapshot View / LookAt)
+    const coordsMatch = text.match(/<(?:[a-z0-9_-]+:)?coordinates[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?coordinates>/i);
+    if (coordsMatch) {
+      const tuples = coordsMatch[1]
+        .trim()
+        .split(/\s+/)
+        .map((t) => t.split(',').map(Number))
+        .filter((a) => a.length >= 2 && isValidLngLat(a[0], a[1]));
+      if (tuples.length > 0) {
+        const avgLng = tuples.reduce((s, a) => s + a[0], 0) / tuples.length;
+        const avgLat = tuples.reduce((s, a) => s + a[1], 0) / tuples.length;
+        return {
+          lng: avgLng,
+          lat: avgLat,
+          range: null, // No range/zoom in raw Point — caller can keep current zoom & notify user
+          heading: 0,
+          tilt: 0,
+          fovH: DEFAULT_GEP_HFOV_DEG,
+          missingRange: true,
+          sourceType: 'Point',
+          name: extractTagString(text, 'name') || 'KML Point'
+        };
+      }
+    }
+
+    // 5. Try compact manual format: "lat, lng, range[, heading]" (e.g. "20.9465, 107.1105, 3200")
     const numParts = text
       .split(/[\s,;]+/)
       .map((s) => Number(s))
@@ -144,6 +179,11 @@ window.MapStudioGepSync = (function () {
           name: 'Tọa độ thủ công'
         };
       }
+    }
+
+    // Detect if user pasted an empty Google Earth Pro KML wrapper (copied wrong folder instead of Placemark)
+    if (/<kml[\s>]/i.test(text) || /google\.com\/earth/i.test(text)) {
+      return { emptyKmlWrapper: true };
     }
 
     return null;

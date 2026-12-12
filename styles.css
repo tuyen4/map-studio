@@ -1329,11 +1329,11 @@ input[type='color'] {
 
 .crop-badge {
   position: absolute;
-  top: -28px;
+  bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
-  background: #12151a;
+  background: rgba(18, 21, 26, 0.88);
   color: #f8fafc;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
