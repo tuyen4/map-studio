@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Map Studio — Bản đồ Kiến trúc &amp; Vệ tinh Siêu Nét</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+
+  <!-- MapLibre GL JS v5 (UMD global bundle — works on both localhost and file://) -->
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+
+  <!-- Client-side Contour Lines from AWS Terrarium DEM -->
+  <script src="https://unpkg.com/maplibre-contour@0.1.0/dist/index.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Architectural Workbench Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <header class="sidebar-header">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+          </div>
+          <div>
+            <h1>MAP STUDIO</h1>
+            <p>Bản đồ Kiến trúc &amp; Vệ tinh Siêu Nét</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="resetAllBtn" class="icon-btn" title="Khôi phục mặc định">↺</button>
+          <button id="collapseSidebarBtn" class="icon-btn" title="Thu gọn thanh công cụ">◀</button>
+        </div>
+      </header>
+
+      <!-- Always-visible Map / Satellite / Hybrid Mode Switch -->
+      <div class="mode-switcher" role="tablist" aria-label="Chế độ bản đồ">
+        <button class="mode-btn active" data-mode="map" type="button">
+          <span>🗺</span> Bản đồ Nét
+        </button>
+        <button class="mode-btn" data-mode="satellite" type="button">
+          <span>🛰</span> Vệ tinh
+        </button>
+        <button class="mode-btn" data-mode="hybrid" type="button">
+          <span>◫</span> Chồng lớp
+        </button>
+      </div>
+
+      <!-- Main Sidebar Navigation Tabs -->
+      <nav class="panel-tabs" role="tablist">
+        <button class="tab-btn active" data-tab="presets" type="button">Kiểu &amp; Màu</button>
+        <button class="tab-btn" data-tab="layers" type="button">Lớp &amp; Nét</button>
+        <button class="tab-btn" data-tab="export" type="button">Chụp ghép lưới</button>
+      </nav>
+
+      <!-- Scrollable Tab Content -->
+      <div class="sidebar-body">
+        <!-- TAB 1: PRESETS & QUICK CONTROLS -->
+        <section id="tab-presets" class="tab-pane active">
+          <div class="section-block">
+            <div class="section-title">Bộ màu Kiến trúc cài sẵn</div>
+            <div id="presetList" class="preset-list"></div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-title">Bật / Tắt nhanh các lớp chính</div>
+            <div class="quick-grid">
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickLabels" checked />
+                <span>Aa Chữ tìm kiếm</span>
+              </label>
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickBuildings" checked />
+                <span>▣ Khối nhà 2D</span>
+              </label>
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickWater" checked />
+                <span>≈ Nước / Sông hồ</span>
+              </label>
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickGreenery" checked />
+                <span>♣ Cây xanh pastel</span>
+              </label>
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickHillshade" checked />
+                <span>▲ Đồi núi (Địa hình)</span>
+              </label>
+              <label class="chip-toggle">
+                <input type="checkbox" id="quickContours" />
+                <span>≋ Đường đồng mức</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Satellite & Hybrid Fine Tuning -->
+          <div id="satelliteControlsCard" class="section-block card-soft">
+            <div class="section-title">Tùy chỉnh ảnh Vệ tinh &amp; Chồng lớp</div>
+
+            <div class="control-row">
+              <label for="satelliteSource">Nguồn ảnh vệ tinh</label>
+              <select id="satelliteSource" class="select-input">
+                <option value="esri_standard">Esri World Imagery (Chuẩn)</option>
+                <option value="esri_clarity">Esri Clarity (Sắc nét đô thị)</option>
+              </select>
+            </div>
+
+            <div class="control-row">
+              <label for="satelliteMaxZoom">Giới hạn Zoom nguồn vệ tinh</label>
+              <select id="satelliteMaxZoom" class="select-input">
+                <option value="16">Max Z16 (An toàn vùng núi/huyện)</option>
+                <option value="17" selected>Max Z17 (Khuyên dùng VN — không lỗi trống ảnh)</option>
+                <option value="18">Max Z18 (Trung tâm lớn HN / TP.HCM)</option>
+                <option value="19">Max Z19 (Siêu cận — nếu khu vực hỗ trợ)</option>
+              </select>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="satelliteGrayscale">Chuyển đen trắng (Grayscale)</label>
+                <span class="val-pill" id="satelliteGrayscaleVal">0%</span>
+              </div>
+              <input type="range" id="satelliteGrayscale" min="0" max="100" step="5" value="0" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="satelliteContrast">Tương phản (Contrast)</label>
+                <span class="val-pill" id="satelliteContrastVal">100%</span>
+              </div>
+              <input type="range" id="satelliteContrast" min="60" max="160" step="5" value="100" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="satelliteBrightness">Độ sáng (Brightness)</label>
+                <span class="val-pill" id="satelliteBrightnessVal">100%</span>
+              </div>
+              <input type="range" id="satelliteBrightness" min="65" max="135" step="5" value="100" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="satelliteOpacity">Độ đậm nền vệ tinh (Chồng lớp)</label>
+                <span class="val-pill" id="satelliteOpacityVal">90%</span>
+              </div>
+              <input type="range" id="satelliteOpacity" min="20" max="100" step="5" value="90" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="hybridOverlayOpacity">Độ đậm nét Vector (Chồng lớp)</label>
+                <span class="val-pill" id="hybridOverlayOpacityVal">92%</span>
+              </div>
+              <input type="range" id="hybridOverlayOpacity" min="20" max="100" step="5" value="92" />
+            </div>
+          </div>
+
+          <div class="section-block card-soft">
+            <div class="section-title">Góc xoay bản đồ (Căn trục đồ án)</div>
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="bearingSlider">Góc xoay hướng Bắc</label>
+                <div class="inline-actions">
+                  <span class="val-pill" id="bearingVal">0°</span>
+                  <button id="resetBearingBtn" class="mini-btn" type="button">Về 0°</button>
+                </div>
+              </div>
+              <input type="range" id="bearingSlider" min="-180" max="180" step="1" value="0" />
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: LAYERS, COLORS & ZOOM-RESPONSIVE STROKES -->
+        <section id="tab-layers" class="tab-pane">
+          <!-- Global Stroke & Zoom Scaling Card -->
+          <div class="section-block card-accent">
+            <div class="section-title">Co giãn kích thước nét khi Zoom</div>
+            <p class="hint">
+              Đường và nét bao khối nhà tự thay đổi độ dày khi phóng to / thu nhỏ. Kéo thanh dưới để tinh chỉnh tức thì:
+            </p>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="globalStrokeScale">Hệ số độ dày nét tổng</label>
+                <span class="val-pill" id="globalStrokeScaleVal">1.00×</span>
+              </div>
+              <input type="range" id="globalStrokeScale" min="0.25" max="2.5" step="0.05" value="1.0" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="zoomSensitivity">Độ co giãn nét theo Zoom</label>
+                <span class="val-pill" id="zoomSensitivityVal">100%</span>
+              </div>
+              <input type="range" id="zoomSensitivity" min="0" max="1.5" step="0.05" value="1.0" />
+              <div class="scale-ticks">
+                <span>0% Cố định</span>
+                <span>100% Chuẩn</span>
+                <span>150% Mạnh</span>
+              </div>
+            </div>
+
+            <div id="liveStrokeReadout" class="live-metrics">
+              <span>Zoom <strong id="metricZoom">15.0</strong></span>
+              <span>Đường chính <strong id="metricMain">4.8px</strong></span>
+              <span>Phụ <strong id="metricSec">3.4px</strong></span>
+              <span>Viền nhà <strong id="metricBldg">0.85px</strong></span>
+            </div>
+          </div>
+
+          <!-- Roads Group -->
+          <div class="section-block layer-card">
+            <div class="section-title">Hệ thống Đường giao thông</div>
+
+            <!-- Main Roads -->
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="roadsMainVisible" checked />
+                  <span>Đường chính (Quốc lộ / Đại lộ)</span>
+                </label>
+                <input type="color" id="roadsMainColor" value="#000000" title="Màu đường chính" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét</span>
+                  <span class="val-pill" id="roadsMainWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="roadsMainWidth" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+              <div class="sub-row">
+                <label class="check-label small">
+                  <input type="checkbox" id="roadsCenterlineVisible" />
+                  <span>Tim đường đứt nét (chỉ hiện ở Z ≥ 16.5)</span>
+                </label>
+                <input type="color" id="roadsCenterlineColor" value="#ffffff" title="Màu tim đường" />
+              </div>
+            </div>
+
+            <!-- Secondary Roads -->
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="roadsSecondaryVisible" checked />
+                  <span>Đường phụ / Đường khu vực</span>
+                </label>
+                <input type="color" id="roadsSecondaryColor" value="#0a0a0a" title="Màu đường phụ" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét</span>
+                  <span class="val-pill" id="roadsSecondaryWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="roadsSecondaryWidth" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+            </div>
+
+            <!-- Minor Roads -->
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="roadsMinorVisible" checked />
+                  <span>Đường nội bộ / Ngõ nhỏ</span>
+                </label>
+                <input type="color" id="roadsMinorColor" value="#1a1a1a" title="Màu đường nội bộ" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét</span>
+                  <span class="val-pill" id="roadsMinorWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="roadsMinorWidth" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+            </div>
+
+            <!-- Paths & Rail -->
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="pathsRailVisible" checked />
+                  <span>Lối đi bộ &amp; Đường sắt (nét đứt)</span>
+                </label>
+                <input type="color" id="pathsRailColor" value="#555b62" title="Màu lối đi bộ / đường sắt" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét</span>
+                  <span class="val-pill" id="pathsRailWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="pathsRailWidth" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- 2D Buildings Group -->
+          <div class="section-block layer-card">
+            <div class="section-title">Khối nhà 2D (Footprints)</div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="buildingsVisible" checked />
+                  <span>Tô nền khối nhà 2D</span>
+                </label>
+                <input type="color" id="buildingsFillColor" value="#eceef1" title="Màu tô khối nhà 2D" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ mờ nền nhà</span>
+                  <span class="val-pill" id="buildingsFillOpacityVal">100%</span>
+                </div>
+                <input type="range" id="buildingsFillOpacity" min="0" max="1" step="0.05" value="1" />
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="buildingsOutlineVisible" checked />
+                  <span>Nét bao khối nhà 2D</span>
+                </label>
+                <input type="color" id="buildingsOutlineColor" value="#6b7280" title="Màu nét bao khối nhà" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét bao (co giãn theo Zoom)</span>
+                  <span class="val-pill" id="buildingsOutlineWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="buildingsOutlineWidth" min="0.2" max="3.5" step="0.05" value="1.0" />
+              </div>
+              <div class="sub-row">
+                <span class="sub-lbl">Kiểu nét bao</span>
+                <div class="seg-mini">
+                  <button type="button" class="seg-mini-btn active" data-bldg-style="dashed">Nét đứt</button>
+                  <button type="button" class="seg-mini-btn" data-bldg-style="solid">Nét liền</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Water, Land, Greenery & Terrain Group -->
+          <div class="section-block layer-card">
+            <div class="section-title">Nền đất, Nước, Cây xanh &amp; Đồi núi</div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <span class="layer-label">Nền đất (Background)</span>
+                <input type="color" id="landColor" value="#ffffff" title="Màu nền đất" />
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="waterVisible" checked />
+                  <span>Nước (Sông, Hồ, Biển)</span>
+                </label>
+                <input type="color" id="waterColor" value="#d7dce2" title="Màu nước" />
+              </div>
+              <div class="sub-row">
+                <label class="check-label small">
+                  <input type="checkbox" id="waterOutlineVisible" checked />
+                  <span>Nét viền bờ nước</span>
+                </label>
+                <input type="color" id="waterOutlineColor" value="#9aa3ad" title="Màu viền bờ nước" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét bờ nước &amp; kênh rạch</span>
+                  <span class="val-pill" id="waterOutlineWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="waterOutlineWidth" min="0.2" max="3.0" step="0.05" value="1.0" />
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="greeneryVisible" checked />
+                  <span>Cây xanh, Rừng &amp; Công viên</span>
+                </label>
+                <div class="color-pair">
+                  <input type="color" id="woodColor" value="#e4eae6" title="Màu rừng / cây rậm" />
+                  <input type="color" id="parkColor" value="#eef2ef" title="Màu công viên / thảm cỏ" />
+                </div>
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ đậm lớp cây xanh</span>
+                  <span class="val-pill" id="greeneryOpacityVal">85%</span>
+                </div>
+                <input type="range" id="greeneryOpacity" min="0.1" max="1" step="0.05" value="0.85" />
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="hillshadeVisible" checked />
+                  <span>Đồi núi (Đổ bóng địa hình mịn)</span>
+                </label>
+                <input type="color" id="hillshadeShadowColor" value="#8d96a0" title="Màu đổ bóng đồi núi" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ nổi khối địa hình</span>
+                  <span class="val-pill" id="hillshadeExaggerationVal">36%</span>
+                </div>
+                <input type="range" id="hillshadeExaggeration" min="0.05" max="0.9" step="0.03" value="0.36" />
+              </div>
+              <div class="sub-row">
+                <span class="sub-lbl">Độ mịn địa hình</span>
+                <select id="hillshadeSmoothness" class="select-mini">
+                  <option value="5">Rất mịn (Khử răng cưa tối đa)</option>
+                  <option value="3" selected>Mịn mượt (Khuyên dùng)</option>
+                  <option value="2">Vừa phải</option>
+                  <option value="0">Dữ liệu DEM gốc</option>
+                </select>
+              </div>
+              <div class="sub-row">
+                <span class="sub-lbl">Kiểu đổ bóng</span>
+                <select id="hillshadeMethod" class="select-mini">
+                  <option value="igor" selected>Igor Kiến trúc (Sạch nền trắng)</option>
+                  <option value="standard">Tiêu chuẩn (Nổi khối mạnh)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="contoursVisible" />
+                  <span>Đường đồng mức địa hình</span>
+                </label>
+                <input type="color" id="contoursColor" value="#9ca3af" title="Màu đường đồng mức" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét đồng mức</span>
+                  <span class="val-pill" id="contoursWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="contoursWidth" min="0.2" max="2.5" step="0.05" value="1.0" />
+              </div>
+            </div>
+
+            <div class="layer-item">
+              <div class="layer-head">
+                <label class="check-label">
+                  <input type="checkbox" id="boundariesVisible" />
+                  <span>Ranh giới hành chính (nét đứt)</span>
+                </label>
+                <input type="color" id="boundariesColor" value="#94a3b8" title="Màu ranh giới" />
+              </div>
+              <div class="slider-row compact">
+                <div class="slider-head">
+                  <span class="sub-lbl">Độ dày nét ranh giới</span>
+                  <span class="val-pill" id="boundariesWidthVal">1.0×</span>
+                </div>
+                <input type="range" id="boundariesWidth" min="0.2" max="2.5" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: TILED GRID STITCHING EXPORT -->
+        <section id="tab-export" class="tab-pane">
+          <!-- NEW: Reverse Workflow — Google Earth Pro Image + KML -> Map Studio Locked Frame -->
+          <div class="section-block card-gep-sync">
+            <div class="section-head-row">
+              <div class="section-title" style="margin:0; color:#a7f3d0;">🛰 Khớp khung từ ảnh Google Earth Pro</div>
+              <button id="gepSyncClearBtn" class="mini-btn hidden" type="button" title="Thoát chế độ khớp ảnh GEP">✕ Tắt</button>
+            </div>
+            <p class="hint">
+              Nạp <strong>ảnh vệ tinh GEP</strong> + <strong>KML vị trí</strong> → Map Studio lấy đúng viền ảnh đó làm khung chụp và bay tới đúng tỉ lệ để bạn kéo thanh Zoom căn khớp 100%, không cần cắt sửa ảnh vệ tinh!
+            </p>
+
+            <!-- Step 1: Drop / Select GEP Satellite Image -->
+            <div id="syncImgDrop" class="sync-drop">
+              <input type="file" id="syncImgInput" accept="image/*" hidden />
+              <div id="syncImgEmpty" class="sync-drop-empty">
+                <span>🖼️</span>
+                <div>
+                  <strong>1. Thả hoặc chọn ảnh vệ tinh Google Earth Pro</strong>
+                  <small>Map Studio sẽ khóa đúng viền &amp; tỷ lệ ảnh này làm khung chụp</small>
+                </div>
+              </div>
+              <div id="syncImgLoaded" class="sync-drop-loaded hidden">
+                <img id="syncImgThumb" alt="" />
+                <div class="sync-img-meta">
+                  <strong id="syncImgName">satellite.jpg</strong>
+                  <span id="syncImgDims">4800 × 2531 px • tỷ lệ 1.896:1</span>
+                </div>
+                <button id="syncImgChangeBtn" class="mini-btn" type="button">Đổi</button>
+              </div>
+            </div>
+
+            <!-- Step 2: Paste KML or load .kml file -->
+            <div class="sync-kml-box">
+              <div class="slider-head">
+                <label for="syncKmlInput" style="font-weight:600; color:#e2e8f0;">2. Dán KML vị trí từ Google Earth Pro</label>
+                <button id="syncKmlFileBtn" class="mini-btn" type="button">📂 Mở .kml</button>
+                <input type="file" id="syncKmlFileInput" accept=".kml,.xml,.txt" hidden />
+              </div>
+              <textarea
+                id="syncKmlInput"
+                class="sync-kml-textarea"
+                rows="2"
+                placeholder="Ctrl+V đoạn KML copy từ GEP (hoặc nhập: lat, lng, range)"
+              ></textarea>
+              <div id="syncKmlStatus" class="sync-kml-status">
+                Mẹo GEP: Lưu ảnh xong <em>đừng di chuột</em> → bấm <code>Ctrl+Shift+P</code> → <code>Enter</code> → <code>Ctrl+C</code> rồi dán vào ô trên!
+              </div>
+            </div>
+
+            <!-- Step 3: Realtime Fine-Tune Sliders (appears when image or KML loaded) -->
+            <div id="syncControlsPanel" class="sync-controls hidden">
+              <div class="sync-lock-row">
+                <label class="check-label small" style="color:#a7f3d0;">
+                  <input type="checkbox" id="syncLockMap" checked />
+                  <span>🔒 Khóa kéo/cuộn chuột (chỉ chỉnh bằng thanh kéo)</span>
+                </label>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="syncFineZoom">Chỉnh độ Zoom (Tỉ lệ phóng)</label>
+                  <div class="inline-actions">
+                    <button id="syncZoomDecBtn" class="mini-btn" type="button" title="Giảm zoom -0.005">−</button>
+                    <span class="val-pill" id="syncFineZoomVal">0.000</span>
+                    <button id="syncZoomIncBtn" class="mini-btn" type="button" title="Tăng zoom +0.005">+</button>
+                    <button id="syncZoomResetBtn" class="mini-btn" type="button" title="Về 0">0</button>
+                  </div>
+                </div>
+                <input type="range" id="syncFineZoom" min="-0.6" max="0.6" step="0.002" value="0" />
+              </div>
+
+              <div class="sync-xy-grid">
+                <div class="slider-row">
+                  <div class="slider-head">
+                    <label for="syncShiftX">Dịch ngang ΔX</label>
+                    <span class="val-pill" id="syncShiftXVal">0.0%</span>
+                  </div>
+                  <input type="range" id="syncShiftX" min="-15" max="15" step="0.05" value="0" />
+                </div>
+                <div class="slider-row">
+                  <div class="slider-head">
+                    <label for="syncShiftY">Dịch dọc ΔY</label>
+                    <span class="val-pill" id="syncShiftYVal">0.0%</span>
+                  </div>
+                  <input type="range" id="syncShiftY" min="-15" max="15" step="0.05" value="0" />
+                </div>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="syncFineBearing">Vi chỉnh góc xoay ΔGóc</label>
+                  <div class="inline-actions">
+                    <span class="val-pill" id="syncFineBearingVal">0.0°</span>
+                    <button id="syncResetAllOffsetsBtn" class="mini-btn" type="button" title="Đưa tất cả tinh chỉnh về 0">↺ Về 0</button>
+                  </div>
+                </div>
+                <input type="range" id="syncFineBearing" min="-10" max="10" step="0.1" value="0" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="syncGhostOpacity">Độ mờ ảnh GEP đè đối chiếu</label>
+                  <div class="inline-actions">
+                    <span class="val-pill" id="syncGhostOpacityVal">68%</span>
+                    <select id="syncGhostBlend" class="select-mini" style="max-width:96px;">
+                      <option value="multiply" selected>Multiply</option>
+                      <option value="normal">Mờ thường</option>
+                    </select>
+                  </div>
+                </div>
+                <input type="range" id="syncGhostOpacity" min="0" max="100" step="2" value="68" />
+              </div>
+
+              <div class="sync-anchor-row">
+                <button id="syncReanchorBtn" class="mini-btn" style="width:100%; padding:5px;" type="button">
+                  📌 Đặt vị trí bản đồ hiện tại làm mốc 0 (nếu vừa kéo chuột chỉnh tay)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-block card-soft">
+            <div class="section-head-row">
+              <div class="section-title" style="margin:0;">Khung căn chụp trên bản đồ</div>
+              <label class="switch-inline">
+                <input type="checkbox" id="showCropFrame" checked />
+                <span>Hiện khung</span>
+              </label>
+            </div>
+
+            <div class="control-row" style="margin-top:10px;">
+              <label for="cropAspect">Tỷ lệ khổ giấy / khung</label>
+              <select id="cropAspect" class="select-input">
+                <option value="gep_image" id="cropAspectGepOpt" hidden>🛰 Đúng viền ảnh Google Earth Pro</option>
+                <option value="a_land" selected>Khổ A1 / A2 / A3 Ngang (√2 : 1)</option>
+                <option value="a_port">Khổ A1 / A2 / A3 Dọc (1 : √2)</option>
+                <option value="screen">Vừa khung màn hình hiện tại</option>
+                <option value="16_9">Màn ảnh rộng (16 : 9)</option>
+                <option value="4_3">Tỷ lệ chuẩn (4 : 3)</option>
+                <option value="1_1">Hình vuông (1 : 1)</option>
+              </select>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="cropScale">Độ rộng khung căn</label>
+                <span class="val-pill" id="cropScaleVal">84%</span>
+              </div>
+              <input type="range" id="cropScale" min="45" max="95" step="1" value="84" />
+            </div>
+          </div>
+
+          <div class="section-block card-accent">
+            <div class="section-title">Chia lưới ghép khít (Tiled Stitching)</div>
+            <p class="hint">
+              Chia vùng chụp thành nhiều ô lưới nhỏ có vùng lề chồng khít 64px, chụp lần lượt từng ô ở mức zoom cao hơn rồi ghép liền mạch thành 1 ảnh khổng lồ.
+            </p>
+
+            <div class="control-row">
+              <label for="gridSize">Số ô lưới ghép</label>
+              <div class="grid-picker" id="gridPicker">
+                <button type="button" class="grid-opt" data-grid="1">1×1</button>
+                <button type="button" class="grid-opt" data-grid="2">2×2</button>
+                <button type="button" class="grid-opt active" data-grid="3">3×3</button>
+                <button type="button" class="grid-opt" data-grid="4">4×4</button>
+                <button type="button" class="grid-opt" data-grid="5">5×5</button>
+                <button type="button" class="grid-opt" data-grid="6">6×6</button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <label for="tileSize">Độ phân giải cạnh dài mỗi ô</label>
+              <select id="tileSize" class="select-input">
+                <option value="1024">1024 px / ô (Nhanh)</option>
+                <option value="1536" selected>1536 px / ô (Cân bằng • Siêu nét)</option>
+                <option value="2048">2048 px / ô (Cực đại cho khổ A0/A1)</option>
+              </select>
+            </div>
+
+            <!-- Live Output Spec Box -->
+            <div class="export-spec-box">
+              <div class="spec-item">
+                <span class="spec-lbl">Kích thước ảnh xuất</span>
+                <strong id="specResolution">4608 × 3258 px</strong>
+              </div>
+              <div class="spec-item">
+                <span class="spec-lbl">Số mảnh ghép / Mức Zoom xuất</span>
+                <strong id="specTilesZoom">9 mảnh • Z 17.5</strong>
+              </div>
+              <div class="spec-item">
+                <span class="spec-lbl">Phạm vi thực tế khu đất</span>
+                <strong id="specPhysical">1.20 km × 0.85 km</strong>
+              </div>
+              <div class="spec-item">
+                <span class="spec-lbl">Mức an toàn bộ nhớ</span>
+                <strong id="specSafety" class="badge-ok">An toàn cho Laptop</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-block card-soft">
+            <div class="section-title">Tùy chọn xuất file</div>
+
+            <label class="check-label block-check">
+              <input type="checkbox" id="exportHideLabels" checked />
+              <span>Tự động ẩn toàn bộ chữ khi chụp <em>(Map sạch, không lo đứt chữ)</em></span>
+            </label>
+
+            <label class="check-label block-check">
+              <input type="checkbox" id="exportDecorations" />
+              <span>In thước tỷ lệ &amp; mũi tên chỉ Bắc vào góc ảnh</span>
+            </label>
+
+            <div class="control-row" style="margin-top:10px;">
+              <label for="exportStrokeMode">Độ dày nét trên ảnh siêu lớn</label>
+              <select id="exportStrokeMode" class="select-input">
+                <option value="match-preview" selected>Khớp đúng tỷ lệ nét như màn hình (Khuyên dùng)</option>
+                <option value="fine-print">Nét mảnh tinh tế (Tốt cho in khổ A1/A0)</option>
+                <option value="native-zoom">Tự nhiên theo mức Zoom xuất</option>
+              </select>
+            </div>
+
+            <div class="control-row">
+              <label for="exportFormat">Định dạng ảnh</label>
+              <select id="exportFormat" class="select-input">
+                <option value="png" selected>PNG — Sắc nét tuyệt đối (khuyên cho Map nét)</option>
+                <option value="jpeg">JPG 95% — File nhẹ hơn (tốt cho Vệ tinh 8K+)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="export-actions">
+            <button id="exportCurrentBtn" class="btn-primary" type="button">
+              <span>📸</span> Chụp &amp; Ghép ảnh (<span id="exportCurrentModeLabel">Bản đồ Nét</span>)
+            </button>
+            <button id="exportPairBtn" class="btn-secondary" type="button">
+              <span>⚡</span> Xuất Cặp Đồng Bộ (Bản đồ + Vệ tinh Esri)
+            </button>
+            <details class="alt-workflow-box">
+              <summary>Công cụ chiều ngược (Map Studio → Google Earth Pro)</summary>
+              <div class="alt-workflow-body">
+                <button id="exportKmlBtn" class="btn-kml" type="button">
+                  <span>📍</span> Xuất khung .KML mở trong Google Earth Pro
+                </button>
+                <button id="openGepAlignerBtn" class="btn-align" type="button">
+                  <span>🧩</span> Tự cắt ảnh GEP theo 4 dấu góc L hồng
+                </button>
+                <div class="gep-checklist">
+                  <div class="gep-checklist-title">Checklist chụp sạch trên Google Earth Pro</div>
+                  <ol>
+                    <li>Bảng <strong>Layers</strong> (góc dưới trái): <strong>bỏ tích <em>Primary Database</em></strong> để tắt sạch chữ, đường vàng, xe buýt và địa hình 3D.</li>
+                    <li>Nhấn <strong>R</strong> (0°) hoặc <strong>U</strong> (giữ góc xoay) → chọn ảnh mới nhất ở nút <strong>Đồng hồ</strong>.</li>
+                    <li>Nhấn <strong>Ctrl + Alt + S</strong> → <em>Map Options</em> bỏ tích hết → <strong>Maximum</strong> → <strong>Save Image</strong>.</li>
+                  </ol>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Main Interactive Map Stage -->
+    <main class="map-stage">
+      <!-- Expand Sidebar Button (when collapsed) -->
+      <button id="expandSidebarBtn" class="floating-btn expand-btn hidden" title="Mở thanh công cụ">
+        ▶ Công cụ
+      </button>
+
+      <!-- Floating Top-Left Search Bar -->
+      <div class="search-dock">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Tìm địa điểm (vd: Hồ Cô Tiên Hạ Long, Hồ Gươm...) hoặc tọa độ lat, lng"
+            autocomplete="off"
+          />
+          <button id="clearSearchBtn" class="search-clear hidden" type="button" title="Xóa">✕</button>
+        </div>
+        <div id="searchResults" class="search-results hidden"></div>
+        <div class="quick-places">
+          <button type="button" class="place-chip" data-lat="20.9517" data-lng="107.0890" data-zoom="14.6">Hạ Long</button>
+          <button type="button" class="place-chip" data-lat="21.0285" data-lng="105.8542" data-zoom="15.0">Hà Nội</button>
+          <button type="button" class="place-chip" data-lat="10.7769" data-lng="106.7009" data-zoom="15.0">TP.HCM</button>
+          <button type="button" class="place-chip" data-lat="16.0610" data-lng="108.2270" data-zoom="14.8">Đà Nẵng</button>
+          <button type="button" class="place-chip" data-lat="11.9404" data-lng="108.4583" data-zoom="14.5">Đà Lạt</button>
+        </div>
+      </div>
+
+      <!-- Floating Top-Right Quick Map Controls -->
+      <div class="map-hud-right">
+        <button id="hudGepGhostBtn" class="hud-pill hud-gep hidden" type="button" title="Bật/tắt nhanh lớp ảnh vệ tinh Google Earth Pro đối chiếu">
+          🛰 Ảnh GEP: Hiện
+        </button>
+        <button id="hudLabelsBtn" class="hud-pill active" type="button" title="Bật/tắt chữ trên màn hình (Phím L)">
+          Aa Chữ: Bật
+        </button>
+        <button id="hudCropBtn" class="hud-pill" type="button" title="Hiện/ẩn khung căn chụp lưới (Phím F)">
+          ⊞ Khung chụp
+        </button>
+        <div class="hud-zoom-group">
+          <button id="zoomInBtn" class="hud-sq" type="button" title="Phóng to">+</button>
+          <span id="hudZoomVal" class="hud-zoom-readout">Z 14.6</span>
+          <button id="zoomOutBtn" class="hud-sq" type="button" title="Thu nhỏ">−</button>
+          <button id="compassBtn" class="hud-sq compass-btn" type="button" title="Xoay về hướng Bắc 0°">
+            <span id="compassArrow">▲</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- MapLibre Canvas Container -->
+      <div id="map"></div>
+
+      <!-- Direct sibling of #map (no isolating z-index) so mix-blend-mode: multiply blends directly onto live map! -->
+      <img id="cropGepGhost" class="crop-gep-ghost hidden" alt="" />
+
+      <!-- Interactive Export Crop & Tiled Grid Preview Overlay -->
+      <div id="cropOverlay" class="crop-overlay hidden" aria-hidden="true">
+        <div id="cropMaskTop" class="crop-mask"></div>
+        <div id="cropMaskBottom" class="crop-mask"></div>
+        <div id="cropMaskLeft" class="crop-mask"></div>
+        <div id="cropMaskRight" class="crop-mask"></div>
+        <div id="cropFrame" class="crop-frame">
+          <div id="cropGridLines" class="crop-grid-lines"></div>
+          <div id="cropBadge" class="crop-badge">4608 × 3258 px • 3×3 ô</div>
+          <span class="corner tl"></span>
+          <span class="corner tr"></span>
+          <span class="corner bl"></span>
+          <span class="corner br"></span>
+        </div>
+      </div>
+
+      <!-- Crisp Architectural Metric Scale Bar (Bottom-Left) -->
+      <div class="scale-hud">
+        <div class="arch-scale-bar">
+          <div class="arch-scale-labels">
+            <span>0</span>
+            <span id="scaleBarLabel">300 m</span>
+          </div>
+          <div id="scaleBarLine" class="arch-scale-line" style="width: 120px;"></div>
+        </div>
+        <div id="coordsReadout" class="coords-pill">20.9517, 107.0890</div>
+      </div>
+
+      <!-- Attribution Notice (Bottom-Right) -->
+      <div class="attr-pill">
+        © OpenStreetMap • OpenFreeMap • Esri Imagery • AWS Terrain
+      </div>
+    </main>
+  </div>
+
+  <!-- Export Progress & Preview Modal -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="modalTitle">Đang chụp &amp; ghép lưới bản đồ...</h2>
+        <button id="closeModalBtn" class="icon-btn hidden" type="button" title="Đóng">✕</button>
+      </div>
+
+      <div id="modalProgressView" class="modal-body">
+        <div id="tileProgressGrid" class="tile-progress-grid"></div>
+        <div class="progress-bar-track">
+          <div id="progressBarFill" class="progress-bar-fill" style="width: 0%"></div>
+        </div>
+        <p id="progressText" class="progress-text">Đang chuẩn bị...</p>
+        <div class="modal-footer">
+          <button id="cancelExportBtn" class="btn-danger" type="button">Hủy quá trình chụp</button>
+        </div>
+      </div>
+
+      <div id="modalResultView" class="modal-body hidden">
+        <div id="resultGallery" class="result-gallery"></div>
+        <div id="resultStats" class="result-stats"></div>
+        <div class="modal-footer">
+          <button id="doneModalBtn" class="btn-secondary" type="button">Đóng &amp; Tiếp tục chỉnh</button>
+        </div>
+      </div>
+
+      <div id="modalErrorView" class="modal-body hidden">
+        <div class="error-box" id="exportErrorMsg"></div>
+        <div class="modal-footer">
+          <button id="closeErrorBtn" class="btn-secondary" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Earth Pro Auto-Crop & Perspective Align Modal -->
+  <div id="gepAlignModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2>🧩 Tự bắt 4 góc &amp; Cắt khớp ảnh Google Earth Pro</h2>
+          <p class="modal-sub">Kéo thả ảnh vệ tinh xuất từ Google Earth Pro (có 4 dấu góc chữ L hồng) → tự động cắt sạch &amp; nắn đúng tỷ lệ khung Bản đồ Nét.</p>
+        </div>
+        <button id="closeGepModalBtn" class="icon-btn" type="button" title="Đóng">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Drop Zone -->
+        <div id="gepDropZone" class="gep-dropzone">
+          <input type="file" id="gepFileInput" accept="image/*" hidden />
+          <div class="dropzone-icon">🛰️</div>
+          <strong>Kéo thả ảnh Google Earth Pro vào đây (hoặc bấm để chọn file)</strong>
+          <span>Hỗ trợ JPG / PNG độ phân giải lớn (4800px – 8192px) • Xử lý 100% trên máy bằng GPU</span>
+        </div>
+
+        <!-- Interactive Alignment Workspace -->
+        <div id="gepWorkspace" class="gep-workspace hidden">
+          <div class="gep-status-bar">
+            <span id="gepDetectStatus" class="gep-status-pill">Đang dò 4 góc chữ L hồng...</span>
+            <div class="gep-status-actions">
+              <button id="gepRedetectBtn" class="mini-btn" type="button">↻ Dò lại tự động</button>
+              <button id="gepChangeFileBtn" class="mini-btn" type="button">📂 Chọn ảnh khác</button>
+            </div>
+          </div>
+
+          <div class="gep-split">
+            <!-- Left: Source image with draggable 4 corner handles + magnifier loupe -->
+            <div class="gep-pane">
+              <div class="gep-pane-head">
+                <strong>1. Ảnh gốc &amp; 4 góc nhận diện</strong>
+                <span>Kéo chốt tròn nếu muốn tinh chỉnh nhẹ</span>
+              </div>
+              <div class="gep-canvas-wrap">
+                <canvas id="gepSourceCanvas"></canvas>
+                <canvas id="gepLoupeCanvas" class="gep-loupe hidden" width="128" height="128"></canvas>
+              </div>
+            </div>
+
+            <!-- Right: Cropped & Perspective-Corrected Preview + Multiply Overlay Verification -->
+            <div class="gep-pane">
+              <div class="gep-pane-head">
+                <strong>2. Ảnh Vệ tinh sau khi cắt khớp</strong>
+                <label class="switch-inline">
+                  <input type="checkbox" id="gepShowOverlay" checked />
+                  <span>Chồng Bản đồ Nét kiểm tra</span>
+                </label>
+              </div>
+              <div class="gep-canvas-wrap">
+                <canvas id="gepPreviewCanvas"></canvas>
+              </div>
+              <div class="gep-overlay-bar">
+                <span class="sub-lbl">Độ đậm lớp Bản đồ Nét (Multiply)</span>
+                <input type="range" id="gepOverlayOpacity" min="0" max="100" step="5" value="75" />
+                <span class="val-pill" id="gepOverlayOpacityVal">75%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Output Options -->
+          <div class="gep-options-row">
+            <div class="control-row">
+              <label for="gepSizeMode">Kích thước xuất ảnh Vệ tinh</label>
+              <select id="gepSizeMode" class="select-input">
+                <option value="native" selected>Giữ độ nét gốc Google Earth (đúng tỷ lệ khung — Khuyên dùng)</option>
+                <option value="match-map">Phóng/thu khớp đúng số px của Bản đồ Nét</option>
+              </select>
+            </div>
+
+            <div class="control-row">
+              <label for="gepFormat">Định dạng file</label>
+              <select id="gepFormat" class="select-input">
+                <option value="jpeg" selected>JPG 95% (File gọn, giữ nét tốt)</option>
+                <option value="png">PNG (Không nén)</option>
+              </select>
+            </div>
+
+            <div class="control-row">
+              <div class="slider-head">
+                <label for="gepTrimPx">Gọt mép sạch dấu hồng</label>
+                <span class="val-pill" id="gepTrimPxVal">3 px</span>
+              </div>
+              <input type="range" id="gepTrimPx" min="0" max="10" step="1" value="3" />
+            </div>
+          </div>
+
+          <div class="gep-export-footer">
+            <div id="gepOutputSpec" class="gep-spec-text">Kích thước xuất: —</div>
+            <button id="gepDownloadBtn" class="btn-primary" style="width:auto; padding:10px 18px;" type="button">
+              <span>⬇</span> Tải ảnh Vệ tinh đã cắt khớp (sẵn thả vào Photoshop)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="map-style.js"></script>
+  <script src="exporter.js"></script>
+  <script src="gep-sync.js"></script>
+  <script src="gep-aligner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
